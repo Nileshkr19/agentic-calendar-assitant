@@ -17,8 +17,8 @@ export const createAgentMemory = () => {
       workingMemory: {
         enabled: true,
         scope: "resource",
-        template: `# Meeting Prefrences
-                - Timezone:
+        template: `# Meeting Preferences
+                - Timezone: Asia/Kolkata
                 - Default meeting length(minutes):
                 - Preferred meeting hours;
                 - Usual invitees:

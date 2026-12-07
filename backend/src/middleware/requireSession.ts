@@ -32,31 +32,37 @@ export async function requireSession(
     return res.status(401).json({ error: "Unauthorized", success: false });
   }
 
+  let authInfo: Awaited<ReturnType<typeof descopeClient.validateSession>>;
   try {
-    const authInfo = await descopeClient.validateSession(token);
-    const claims = authInfo.token as Record<string, unknown>;
-    const authUserId = String(claims.sub ?? "");
+    authInfo = await descopeClient.validateSession(token);
+  } catch (error) {
+    console.error("Error validating session:", error);
+    return res.status(401).json({ error: "Unauthorized", success: false });
+  }
 
-    if (!authInfo) {
-      return res.status(401).json({ error: "Unauthorized", success: false });
-    }
+  if (!authInfo) {
+    return res.status(401).json({ error: "Unauthorized", success: false });
+  }
 
-    const email = typeof claims.email === "string" ? claims.email : undefined;
-    const user = await ensureUser({
-      authUserId,
-      email,
-    })
+  const claims = authInfo.token as Record<string, unknown>;
+  const authUserId = String(claims.sub ?? "");
+  const email = typeof claims.email === "string" ? claims.email : undefined;
 
+  try {
+    const user = await ensureUser({ authUserId, email });
     req.auth = {
       authUserId,
       email,
       name: typeof claims.name === "string" ? claims.name : undefined,
       userId: user.id,
       token: claims,
-    }
+    };
     next();
   } catch (error) {
-    console.error("Error validating session:", error);
-    return res.status(401).json({ error: "Unauthorized", success: false });
+    console.error("Error loading authenticated user:", error);
+    return res.status(503).json({
+      error: "Service temporarily unavailable",
+      success: false,
+    });
   }
 }

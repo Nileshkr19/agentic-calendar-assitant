@@ -20,12 +20,17 @@ export const createCalendarTools = (authUserId: string) => {
           .boolean()
           .optional()
           .describe("If true, only return events for today."),
+        timeZone: z
+          .string()
+          .min(1)
+          .describe("The user's IANA timezone from working memory, e.g. Asia/Kolkata."),
       }),
-      execute: async ({ maxResults, todayOnly }) => {
+      execute: async ({ maxResults, todayOnly, timeZone }) => {
         return await listUpcomingMeetings({
           authUserId,
           maxResults: maxResults ?? 10,
           todayOnly: todayOnly ?? false,
+          timeZone,
         });
       },
     }),
@@ -33,16 +38,21 @@ export const createCalendarTools = (authUserId: string) => {
     checkCalendarBusy: createTool({
       id: "checkCalendarBusy",
       description:
-        "Check if the user is busy at a given time. Returns true if the user is busy, false otherwise.",
+        "Check the user's calendar for a time range. Returns the busy intervals that overlap the requested range; an empty list means the user is free.",
       inputSchema: z.object({
         startIso: z.string().describe("The start time in ISO format."),
         endIso: z.string().describe("The end time in ISO format."),
+        timeZone: z
+          .string()
+          .min(1)
+          .describe("The user's IANA timezone from working memory, e.g. Asia/Kolkata."),
       }),
-      execute: async ({ startIso, endIso }) => {
+      execute: async ({ startIso, endIso, timeZone }) => {
         return await checkCalendarBusy({
           authUserId,
           startIso,
           endIso,
+          timeZone,
         });
       },
     }),
@@ -55,6 +65,10 @@ export const createCalendarTools = (authUserId: string) => {
         title: z.string().min(1).describe("The title of the meeting."),
         startIso: z.string().describe("The start time in ISO format."),
         endIso: z.string().describe("The end time in ISO format."),
+        timeZone: z
+          .string()
+          .min(1)
+          .describe("The user's IANA timezone from working memory, e.g. Asia/Kolkata."),
         attendeeEmails: z
           .array(z.string())
           .optional()
@@ -81,6 +95,10 @@ export const createCalendarTools = (authUserId: string) => {
         eventId: z.string().min(1),
         startIso: z.string().describe("The new start time in ISO format."),
         endIso: z.string().describe("The new end time in ISO format."),
+        timeZone: z
+          .string()
+          .min(1)
+          .describe("The user's IANA timezone from working memory, e.g. Asia/Kolkata."),
       }),
       execute: async (input) => {
         return await rescheduleMeeting({

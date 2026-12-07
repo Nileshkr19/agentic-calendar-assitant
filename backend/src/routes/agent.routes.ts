@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireSession } from "../middleware/requireSession";
 import {
+  deleteUserThread,
   getThreadMessages,
   listUserThreads,
   streamAgentReply,
@@ -15,6 +16,20 @@ const chatSchema = z.object({
 });
 
 const threadIdSchema = z.uuid();
+
+const isProviderUnavailable = (error: unknown) => {
+  if (!error || typeof error !== "object") return false;
+
+  const candidate = error as {
+    statusCode?: unknown;
+    data?: { error?: { status?: unknown } };
+  };
+
+  return (
+    candidate.statusCode === 503 ||
+    candidate.data?.error?.status === "UNAVAILABLE"
+  );
+};
 
 agentRoutes.use(requireSession);
 
@@ -31,7 +46,6 @@ agentRoutes.get("/threads/:threadId", async (req, res) => {
   const parsed = threadIdSchema.safeParse(req.params.threadId);
   if (!parsed.success) {
     return res.status(400).json({ error: "invalid threadId", success: false });
-    return;
   }
   try {
     const messages = await getThreadMessages(req.auth!.authUserId, parsed.data);
@@ -42,13 +56,30 @@ agentRoutes.get("/threads/:threadId", async (req, res) => {
   }
 });
 
+agentRoutes.delete("/threads/:threadId", async (req, res) => {
+  const parsed = threadIdSchema.safeParse(req.params.threadId);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "invalid threadId", success: false });
+  }
+
+  try {
+    const deleted = await deleteUserThread(req.auth!.authUserId, parsed.data);
+    if (!deleted) {
+      return res.status(404).json({ error: "thread not found", success: false });
+    }
+
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ error: "could not delete thread", success: false });
+  }
+});
+
 agentRoutes.post("/chat", async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
     return res
       .status(400)
       .json({ error: "invalid request body", success: false });
-    return;
   }
 
   res.status(200);
@@ -70,9 +101,13 @@ agentRoutes.post("/chat", async (req, res) => {
       onEvent: write,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "unknown error";
     console.error("Agent stream failed:", error);
-    write({ type: "error", message });
+    write({
+      type: "error",
+      message: isProviderUnavailable(error)
+        ? "The AI service is temporarily busy. Please try again in a minute."
+        : "The assistant could not complete that request. Please try again.",
+    });
   } finally {
     res.end();
   }

@@ -12,7 +12,10 @@ router.use(requireSession);
 
 router.get("/", async (req, res) => {
   try {
-    const connections = await getCalendarConnections(req.auth!.userId);
+    const connections = await getCalendarConnections({
+      userId: req.auth!.userId,
+      authUserId: req.auth!.authUserId,
+    });
 
     res.json({ connections, success: true });
   } catch {

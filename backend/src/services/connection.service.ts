@@ -4,7 +4,6 @@ import {
   descopeClient,
 } from "../config/descope";
 import {
-  getCalendarConnectionRow,
   upsertCalendarConnectionRow,
 } from "../repositories/connection.repository";
 
@@ -15,15 +14,6 @@ const calendarAppId = () => {
     );
   }
   return CALENDAR_CONNECTION_ID;
-};
-
-export const getCalendarConnections = async (userId: string) => {
-  const row = await getCalendarConnectionRow(userId);
-
-  return {
-    label: CALENDAR_CONNECTION_LABEL,
-    status: row?.status ?? ("disconnected" as const),
-  };
 };
 
 export const createCalendarConnectUrl = async (input: {
@@ -80,3 +70,5 @@ export const refreshCalendarConnectionStatus = async (input: {
     status: row.status,
   };
 };
+
+export const getCalendarConnections = refreshCalendarConnectionStatus;

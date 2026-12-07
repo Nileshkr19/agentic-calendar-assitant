@@ -4,6 +4,8 @@ import {
   ArrowUp,
   LoaderCircle,
   MessageSquarePlus,
+  RotateCw,
+  Trash2,
   Sparkles,
 } from "lucide-react";
 import {
@@ -18,6 +20,7 @@ import {
 import { Button } from "../ui/button";
 import { Separator } from "../ui/separator";
 import {
+  deleteThread,
   listThreads,
   loadThread,
   streamAgentChat,
@@ -54,6 +57,7 @@ const styles = {
   chatsScroll: "min-h-0 flex-1 px-1 pb-3",
   chatsEmpty: "px-2 py-3 text-sm leading-relaxed text-muted-foreground",
   threadList: "space-y-1",
+  threadItem: "flex items-stretch gap-1",
   threadBtn:
     "w-full rounded-xl px-3 py-2.5 text-left transition-colors disabled:opacity-50",
   threadBtnActive: "bg-sidebar-accent text-sidebar-accent-foreground",
@@ -129,8 +133,18 @@ const SUGGESTIONS = [
   "What's on today?",
   "What's on tomorrow?",
   "Find a free slot tomorrow morning",
-  "Create a meeting on 20th aug and keep the time as 10am for 30 minutes and keep sangammukherjee1996@gmail as attendee",
+  "Create a 30-minute meeting tomorrow at 10am",
 ];
+
+function formatThreadTime(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
 
 function WelcomeMessage(): Message {
   return {
@@ -144,6 +158,9 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
   const [threadId, setThreadId] = useState(() => crypto.randomUUID());
   const [messages, setMessages] = useState<Message[]>([WelcomeMessage()]);
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threadsError, setThreadsError] = useState(false);
+  const [threadActionError, setThreadActionError] = useState<string | null>(null);
+  const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [running, setRunning] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -155,10 +172,13 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const refreshThreads = useCallback(async () => {
+    setThreadsError(false);
     try {
       const data = await listThreads(sessionToken);
       setThreads(data.threads);
-    } catch {}
+    } catch {
+      setThreadsError(true);
+    }
   }, [sessionToken]);
 
   useEffect(() => {
@@ -199,6 +219,27 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
       ]);
     } finally {
       setLoadingThread(false);
+    }
+  }
+
+  async function removeThread(targetThreadId: string) {
+    if (running || loadingThread || deletingThreadId) return;
+    if (!window.confirm("Delete this chat and its messages? This cannot be undone.")) return;
+
+    setDeletingThreadId(targetThreadId);
+    setThreadActionError(null);
+    try {
+      await deleteThread(sessionToken, targetThreadId);
+      setThreads((current) => current.filter((thread) => thread.id !== targetThreadId));
+      if (threadId === targetThreadId) {
+        setThreadId(crypto.randomUUID());
+        setMessages([WelcomeMessage()]);
+        setPrompt("");
+      }
+    } catch {
+      setThreadActionError("Could not delete the chat. Please try again.");
+    } finally {
+      setDeletingThreadId(null);
     }
   }
 
@@ -342,7 +383,14 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
         <div className={styles.chatsSection}>
           <p className={styles.chatsTitle}>Chats</p>
           <ScrollArea className={styles.chatsScroll}>
-            {threads.length === 0 ? (
+            {threadsError ? (
+              <div className="space-y-2 px-2 py-3">
+                <p role="alert" className={styles.chatsEmpty}>Could not load chats.</p>
+                <Button type="button" size="sm" variant="outline" onClick={refreshThreads}>
+                  <RotateCw className="size-3.5" /> Retry
+                </Button>
+              </div>
+            ) : threads.length === 0 ? (
               <p className={styles.chatsEmpty}>
                 No chats yet. Start one and it will show up here.
               </p>
@@ -351,25 +399,44 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
                 {threads.map((thread) => {
                   const active = thread.id === threadId;
                   return (
-                    <button
-                      key={thread.id}
-                      type="button"
-                      disabled={running || loadingThread}
-                      onClick={() => resumeThread(thread.id)}
-                      className={cn(
-                        styles.threadBtn,
-                        active ? styles.threadBtnActive : styles.threadBtnIdle,
-                      )}
-                    >
-                      <span className={styles.threadTitle}>{thread.title}</span>
-                      <span className={styles.threadTime}>
-                        {thread.updatedAt}
-                      </span>
-                    </button>
+                    <div key={thread.id} className={styles.threadItem}>
+                      <button
+                        type="button"
+                        disabled={running || loadingThread || Boolean(deletingThreadId)}
+                        onClick={() => resumeThread(thread.id)}
+                        className={cn(
+                          styles.threadBtn,
+                          active ? styles.threadBtnActive : styles.threadBtnIdle,
+                        )}
+                      >
+                        <span className={styles.threadTitle}>{thread.title}</span>
+                        <span className={styles.threadTime}>
+                          {formatThreadTime(thread.updatedAt)}
+                        </span>
+                      </button>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        disabled={running || loadingThread || Boolean(deletingThreadId)}
+                        onClick={() => removeThread(thread.id)}
+                        aria-label={`Delete chat: ${thread.title}`}
+                        title="Delete chat"
+                      >
+                        {deletingThreadId === thread.id ? (
+                          <LoaderCircle className="size-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3.5" />
+                        )}
+                      </Button>
+                    </div>
                   );
                 })}
               </div>
             )}
+            {threadActionError ? (
+              <p role="alert" className="px-2 py-2 text-xs text-destructive">{threadActionError}</p>
+            ) : null}
           </ScrollArea>
         </div>
         <Separator className={styles.separator} />

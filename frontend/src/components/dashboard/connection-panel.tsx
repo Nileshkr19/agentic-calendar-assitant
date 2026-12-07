@@ -44,6 +44,7 @@ function ConnectionsPanel({ sessionToken }: { sessionToken: string }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handleLoadCalendarConnection = useCallback(async () => {
     setLoading(true);
@@ -73,20 +74,23 @@ function ConnectionsPanel({ sessionToken }: { sessionToken: string }) {
 
   async function handleCalendarConnect() {
     setBusy(true);
+    setActionError(null);
     try {
       await connectCalendar(sessionToken);
     } catch {
-      console.log("failed to connect");
+      setActionError("Could not start Google Calendar connection. Please try again.");
+      setBusy(false);
     }
   }
 
   async function handleCalendarRefresh() {
     setBusy(true);
+    setActionError(null);
 
     try {
       setConnection(await refreshCalendarConnection(sessionToken));
     } catch {
-      console.log("failed to refresh");
+      setActionError("Could not refresh the connection status. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -100,7 +104,12 @@ function ConnectionsPanel({ sessionToken }: { sessionToken: string }) {
 
       {loading || !connection ? (
         loadError ? (
-          <p className={styles.error}>Could not load calendar connection.</p>
+          <div className="space-y-2">
+            <p className={styles.error}>Could not load calendar connection.</p>
+            <Button size="sm" variant="outline" onClick={handleLoadCalendarConnection}>
+              Retry
+            </Button>
+          </div>
         ) : (
           <Skeleton className={styles.skeleton} />
         )
@@ -147,6 +156,7 @@ function ConnectionsPanel({ sessionToken }: { sessionToken: string }) {
           </Button>
         </div>
       )}
+      {actionError ? <p role="alert" className={styles.error}>{actionError}</p> : null}
     </div>
   );
 }

@@ -152,6 +152,19 @@ export async function getThreadMessages(
   return messages;
 }
 
+export async function deleteUserThread(
+  authUserId: string,
+  threadId: string,
+): Promise<boolean> {
+  const memory = createAgentMemory();
+  const thread = await memory.getThreadById({ threadId, resourceId: authUserId });
+
+  if (!thread || thread.resourceId !== authUserId) return false;
+
+  await memory.deleteThread(threadId);
+  return true;
+}
+
 export async function streamAgentReply(input: StreamAgentReplyInput) {
   if (!process.env.API_KEY) {
     throw new Error("API_KEY is not set in the environment variables.");
@@ -167,6 +180,7 @@ export async function streamAgentReply(input: StreamAgentReplyInput) {
   const agent = new Agent({
     id: "metting-assistant",
     name: "Meeting Assitant",
+    maxRetries: 2,
     instructions: getAgentInstructions(),
     model: {
       id: modelName(),

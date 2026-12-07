@@ -16,6 +16,95 @@ const calendarForUser = async (authUserId: string) => {
   return calendarClient(accessToken);
 };
 
+const validateTimeZone = (timeZone: string) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+  } catch {
+    throw new Error(`Invalid IANA timezone: ${timeZone}`);
+  }
+};
+
+const zonedDateTimeToUtc = (
+  year: number,
+  month: number,
+  day: number,
+  timeZone: string,
+) => {
+  const target = Date.UTC(year, month - 1, day);
+  let timestamp = target;
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = Object.fromEntries(
+      formatter
+        .formatToParts(new Date(timestamp))
+        .filter((part) => part.type !== "literal")
+        .map((part) => [part.type, Number(part.value)]),
+    );
+    const representedAsUtc = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    );
+    const adjustment = target - representedAsUtc;
+
+    timestamp += adjustment;
+    if (adjustment === 0) break;
+  }
+
+  return new Date(timestamp);
+};
+
+const getZonedDayBounds = (timeZone: string, now: Date) => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(now)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  const nextDay = new Date(
+    Date.UTC(parts.year, parts.month - 1, parts.day + 1),
+  );
+
+  return {
+    start: zonedDateTimeToUtc(parts.year, parts.month, parts.day, timeZone),
+    end: zonedDateTimeToUtc(
+      nextDay.getUTCFullYear(),
+      nextDay.getUTCMonth() + 1,
+      nextDay.getUTCDate(),
+      timeZone,
+    ),
+  };
+};
+
+const validateIsoDateTime = (dateTime: string) => {
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+      dateTime,
+    ) ||
+    !Number.isFinite(Date.parse(dateTime))
+  ) {
+    throw new Error("Calendar date-times must be valid ISO-8601 values with a timezone offset.");
+  }
+};
+
 const formatEvent = (event: {
   id?: string | null;
   summary?: string | null;
@@ -49,27 +138,25 @@ export const listUpcomingMeetings = async (input: {
   authUserId: string;
   maxResults: number;
   todayOnly: boolean;
+  timeZone: string;
 }) => {
+  validateTimeZone(input.timeZone);
   const calendar = await calendarForUser(input.authUserId);
 
   let timeMin = new Date().toISOString();
   let timeMax: string | undefined;
 
   if (input.todayOnly) {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-
-    timeMin = start.toISOString();
-    timeMax = end.toISOString();
+    const bounds = getZonedDayBounds(input.timeZone, new Date());
+    timeMin = bounds.start.toISOString();
+    timeMax = bounds.end.toISOString();
   }
 
   const response = await calendar.events.list({
     calendarId: "primary",
     timeMin,
     timeMax,
+    timeZone: input.timeZone,
     maxResults: input.maxResults ?? 10,
     singleEvents: true,
     orderBy: "startTime",
@@ -83,10 +170,14 @@ export const createMeeting = async (input: {
   title: string;
   startIso: string;
   endIso: string;
+  timeZone: string;
   description?: string;
   attendeeEmails?: string[];
   addGoogleMeet?: boolean;
 }) => {
+  validateTimeZone(input.timeZone);
+  validateIsoDateTime(input.startIso);
+  validateIsoDateTime(input.endIso);
   const calendar = await calendarForUser(input.authUserId);
 
   // enabling this one by default, as it is a common use case to have a meet link for meetings
@@ -97,14 +188,15 @@ export const createMeeting = async (input: {
     sendUpdates: "all",
     conferenceDataVersion: withMeet ? 1 : undefined,
     requestBody: {
-      id: randomUUID(),
       summary: input.title,
       description: input.description,
       start: {
         dateTime: input.startIso,
+        timeZone: input.timeZone,
       },
       end: {
         dateTime: input.endIso,
+        timeZone: input.timeZone,
       },
       attendees: (input.attendeeEmails || []).map((email) => ({ email })),
       conferenceData: withMeet
@@ -150,7 +242,11 @@ export const rescheduleMeeting = async (input: {
   eventId: string;
   startIso: string;
   endIso: string;
+  timeZone: string;
 }) => {
+  validateTimeZone(input.timeZone);
+  validateIsoDateTime(input.startIso);
+  validateIsoDateTime(input.endIso);
   const calendar = await calendarForUser(input.authUserId);
 
   const response = await calendar.events.patch({
@@ -160,9 +256,11 @@ export const rescheduleMeeting = async (input: {
     requestBody: {
       start: {
         dateTime: input.startIso,
+        timeZone: input.timeZone,
       },
       end: {
         dateTime: input.endIso,
+        timeZone: input.timeZone,
       },
     },
   });
@@ -174,7 +272,11 @@ export const checkCalendarBusy = async (input: {
   authUserId: string;
   startIso: string;
   endIso: string;
+  timeZone: string;
 }) => {
+  validateTimeZone(input.timeZone);
+  validateIsoDateTime(input.startIso);
+  validateIsoDateTime(input.endIso);
   const calendar = await calendarForUser(input.authUserId);
 
   const response = await calendar.freebusy.query({
@@ -192,9 +294,9 @@ export const checkCalendarBusy = async (input: {
   const busy = response.data?.calendars?.primary?.busy ?? [];
 
   return {
-    busy: busy.map((item) => {
-      start: item.start ?? null;
-      end: item.end ?? null;
-    }),
+    busy: busy.map((item) => ({
+      start: item.start ?? null,
+      end: item.end ?? null,
+    })),
   };
 };
