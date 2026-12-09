@@ -1,65 +1,185 @@
-# Meet Agent
+# Meet Agent — AI-Powered Calendar Assistant
 
-Meet Agent is a calendar assistant with a Next.js frontend, an Express API, Descope authentication and Google Calendar connections, PostgreSQL application data, and Mastra conversation memory.
+An AI-powered calendar assistant that helps users manage meetings through natural-language conversations.
 
-## Local setup
+Meet Agent uses an AI agent to understand scheduling requests and interact with Google Calendar, allowing users to check availability, create meetings, reschedule events, and manage their calendars without manually navigating calendar interfaces.
 
-### 1. Start PostgreSQL
+## Overview
 
-Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` in the root `.env`, then start the database:
+Managing meetings often involves switching between calendar interfaces, checking availability, creating events, and coordinating schedules.
 
-```sh
+Meet Agent simplifies this process through a conversational AI interface. Users can describe what they want in natural language, and the AI agent determines the appropriate calendar operations and executes them through integrated tools.
+
+The project combines AI agent orchestration, backend API development, third-party integrations, authentication, and real-time response streaming.
+
+## Features
+
+### AI-Powered Calendar Management
+
+- Natural-language interaction with an AI calendar assistant.
+- Retrieve upcoming Google Calendar events.
+- Check calendar availability using Google Calendar FreeBusy.
+- Create calendar events.
+- Reschedule existing meetings.
+- Cancel scheduled meetings.
+- Request Google Meet conference links when creating events.
+
+### Conversational Experience
+
+- Persistent conversation threads.
+- Contextual conversations using Mastra memory.
+- Streaming AI responses using Server-Sent Events (SSE).
+- Tool-execution progress updates.
+- Conversation history management and deletion.
+
+### Authentication and Integration
+
+- User authentication using Descope.
+- Google Calendar connection through Descope outbound applications.
+- Authenticated backend APIs.
+- Server-side calendar token management.
+
+
+## Architecture
+
+The current application follows a modular full-stack architecture.
+
+```mermaid
+flowchart TD
+    USER[User]
+    FE[Next.js Frontend]
+    AUTH[Descope]
+    API[Express Backend]
+    AGENT[Mastra AI Agent]
+    TOOLS[Calendar Tools]
+    CAL[Calendar Service]
+    GOOGLE[Google Calendar API]
+    PG[(PostgreSQL)]
+    MEM[(LibSQL / Mastra Memory)]
+
+    USER --> FE
+    FE --> AUTH
+    FE -->|Authenticated API Requests| API
+    API -->|Session Validation| AUTH
+    API --> AGENT
+    AGENT --> TOOLS
+    TOOLS --> CAL
+    CAL -->|Calendar Access Token| AUTH
+    CAL --> GOOGLE
+    API --> PG
+    AGENT --> MEM
+    API -->|SSE Response Stream| FE
+```
+
+### Technology Stack
+
+| Layer                | Technologies                             |
+| -------------------- | ---------------------------------------- |
+| Frontend             | Next.js, React, TypeScript, Tailwind CSS |
+| Backend              | Node.js, Express 5, TypeScript           |
+| AI Agent             | Mastra                                   |
+| Language Model       | Google Gemini                            |
+| Authentication       | Descope                                  |
+| Calendar Integration | Google Calendar API                      |
+| Database             | PostgreSQL                               |
+| Agent Memory         | Mastra Memory, LibSQL                    |
+| Validation           | Zod                                      |
+| Infrastructure       | Docker Compose                           |
+
+## How It Works
+
+1. The user signs in through the application using Descope.
+2. The user connects their Google Calendar account.
+3. The user submits a scheduling request through the chat interface.
+4. The backend validates the user's authentication session.
+5. The Mastra agent interprets the request and selects the appropriate calendar tool.
+6. The calendar service communicates with Google Calendar using the user's authorized connection.
+7. The agent streams its response and tool-execution updates to the frontend through SSE.
+
+## Project Structure
+
+```text
+agentic-calendar-assitant/
+│
+├── backend/
+│   ├── src/
+│   │   ├── config/
+│   │   ├── db/
+│   │   ├── middleware/
+│   │   ├── repositories/
+│   │   ├── routes/
+│   │   └── services/
+│   ├── script/
+│   ├── sql/
+│   ├── package.json
+│   └── README.md
+│
+├── frontend/
+│   ├── src/
+│   │   ├── app/
+│   │   ├── components/
+│   │   └── lib/
+│   ├── package.json
+│   └── README.md
+│
+├── docker-compose.yml
+└── README.md
+```
+
+## Getting Started
+
+For detailed installation and configuration instructions, refer to the individual documentation:
+
+- [**Backend Documentation**](backend/README.md) — Backend setup, API reference, agent architecture, calendar integration, database, and environment variables.
+- [**Frontend Documentation**](frontend/README.md) — Frontend setup, application structure, authentication, API integration, and streaming chat interface.
+
+### Prerequisites
+
+- Node.js and npm
+- Docker and Docker Compose
+- Descope project with Google Calendar outbound application configured
+- Google Gemini API key
+- Google Calendar authorization configured in Descope
+
+### Quick Start
+
+Clone the repository:
+
+```bash
+git clone https://github.com/Nileshkr19/agentic-calendar-assitant.git
+
+cd agentic-calendar-assitant
+```
+
+Start PostgreSQL:
+
+```bash
 docker compose up -d postgres
 ```
 
-The provided Compose file exposes PostgreSQL on port `5442`.
+Then follow the backend and frontend README files to configure environment variables, install dependencies, apply database migrations, and start both applications.
 
-### 2. Configure the backend
 
-Create `backend/.env` with:
+## Project Goals
 
-```dotenv
-DATABASE_URL=postgresql://<user>:<password>@localhost:5442/<database>
-PORT=4000
-APP_URL=http://localhost:3000
-DESCOPE_PROJECT_ID=<your-descope-project-id>
-DESCOPE_MANAGEMENT_KEY=<your-descope-management-key>
-CALENDAR_CONNECTION_ID=<your-descope-google-calendar-outbound-app-id>
-API_KEY=<your-gemini-api-key>
-GEMINI_MODEL_NAME=gemini-flash-latest
-```
+This project is being developed to explore and implement practical concepts in:
 
-Apply the SQL files and run the API from the backend directory:
+- AI agents and tool orchestration.
+- Backend architecture and API design.
+- Third-party API integrations.
+- Authentication and authorization.
+- Real-time data streaming.
+- Database design and persistence.
+- Distributed systems and service communication.
 
-```sh
-cd backend
-npm install
-npm run migrate
-npm run dev
-```
+## Documentation
 
-### 3. Configure the frontend
+| Documentation                         | Description                                  |
+| ------------------------------------- | -------------------------------------------- |
+| [Root README](README.md)              | Product overview and architecture            |
+| [Backend README](backend/README.md)   | Backend implementation and API documentation |
+| [Frontend README](frontend/README.md) | Frontend architecture and setup              |
 
-Create `frontend/.env` with:
+---
 
-```dotenv
-NEXT_PUBLIC_API_URL=http://localhost:4000
-NEXT_PUBLIC_DESCOPE_PROJECT_ID=<your-descope-project-id>
-```
-
-In another terminal:
-
-```sh
-cd frontend
-npm install
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000). Configure the matching Descope project and outbound Google Calendar application in Descope. The backend's `APP_URL` must match the frontend origin allowed by the API's CORS configuration.
-
-## Available scripts
-
-- Backend: `npm run dev`, `npm run build`, `npm start`, `npm run migrate` (run inside `backend/`).
-- Frontend: `npm run dev`, `npm run build`, `npm start` (run inside `frontend/`).
-
-The backend health endpoint is `GET http://localhost:4000/health`.
+**Meet Agent** — Building a more conversational way to manage calendars and meetings.
