@@ -13,7 +13,7 @@ export const createAgentMemory = () => {
   return new Memory({
     storage: memoryStore,
     options: {
-      lastMessages: 20,
+      lastMessages: 10,
       workingMemory: {
         enabled: true,
         scope: "resource",

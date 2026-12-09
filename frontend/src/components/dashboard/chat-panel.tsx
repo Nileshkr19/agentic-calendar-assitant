@@ -18,6 +18,16 @@ import {
   useState,
 } from "react";
 import { Button } from "../ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Separator } from "../ui/separator";
 import {
   deleteThread,
@@ -59,7 +69,7 @@ const styles = {
   threadList: "space-y-1",
   threadItem: "flex items-stretch gap-1",
   threadBtn:
-    "w-full rounded-xl px-3 py-2.5 text-left transition-colors disabled:opacity-50",
+    "w-full cursor-pointer rounded-xl px-3 py-2.5 text-left transition-colors disabled:pointer-events-none disabled:opacity-50",
   threadBtnActive: "bg-sidebar-accent text-sidebar-accent-foreground",
   threadBtnIdle: "hover:bg-sidebar-accent/60",
   threadTitle: "line-clamp-2 text-sm font-medium leading-snug",
@@ -160,6 +170,8 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [threadsError, setThreadsError] = useState(false);
   const [threadActionError, setThreadActionError] = useState<string | null>(null);
+  const [pendingDeleteThread, setPendingDeleteThread] =
+    useState<ThreadSummary | null>(null);
   const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [running, setRunning] = useState(false);
@@ -168,6 +180,9 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
 
   const showEmpty =
     messages.length === 1 && messages[0]?.id === "welcome" && !running;
+  const activeAssistantHasContent = Boolean(
+    messages[messages.length - 1]?.content,
+  );
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -222,10 +237,18 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
     }
   }
 
-  async function removeThread(targetThreadId: string) {
+  function requestRemoveThread(thread: ThreadSummary) {
     if (running || loadingThread || deletingThreadId) return;
-    if (!window.confirm("Delete this chat and its messages? This cannot be undone.")) return;
+    setThreadActionError(null);
+    setPendingDeleteThread(thread);
+  }
 
+  async function confirmRemoveThread() {
+    if (!pendingDeleteThread || running || loadingThread || deletingThreadId) {
+      return;
+    }
+
+    const targetThreadId = pendingDeleteThread.id;
     setDeletingThreadId(targetThreadId);
     setThreadActionError(null);
     try {
@@ -236,6 +259,7 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
         setMessages([WelcomeMessage()]);
         setPrompt("");
       }
+      setPendingDeleteThread(null);
     } catch {
       setThreadActionError("Could not delete the chat. Please try again.");
     } finally {
@@ -329,7 +353,9 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
       refreshThreads();
     } catch {
       setMessages((current) => [
-        ...current,
+        ...current.filter(
+          (message) => message.id !== assistantId || Boolean(message.content),
+        ),
         {
           id: crypto.randomUUID(),
           role: "system",
@@ -419,7 +445,7 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
                         size="icon-sm"
                         variant="ghost"
                         disabled={running || loadingThread || Boolean(deletingThreadId)}
-                        onClick={() => removeThread(thread.id)}
+                        onClick={() => requestRemoveThread(thread)}
                         aria-label={`Delete chat: ${thread.title}`}
                         title="Delete chat"
                       >
@@ -434,7 +460,7 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
                 })}
               </div>
             )}
-            {threadActionError ? (
+            {threadActionError && !pendingDeleteThread ? (
               <p role="alert" className="px-2 py-2 text-xs text-destructive">{threadActionError}</p>
             ) : null}
           </ScrollArea>
@@ -493,6 +519,14 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
                         return null;
                       }
 
+                      if (
+                        message.role === "assistant" &&
+                        !message.content &&
+                        !running
+                      ) {
+                        return null;
+                      }
+
                       return (
                         <div
                           key={message.id}
@@ -515,7 +549,7 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
                             {!message.content && running ? (
                               <span className={styles.thinking}>
                                 <LoaderCircle className={styles.statusIconSm} />
-                                Thinking...
+                                {progress ?? "Thinking..."}
                               </span>
                             ) : message.role === "user" ? (
                               <p className={styles.userText}>
@@ -537,7 +571,7 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
                     })
                   )}
 
-                  {progress ? (
+                  {running && progress && activeAssistantHasContent ? (
                     <div className={styles.statusRow}>
                       <LoaderCircle className={styles.statusIconSm} />
                       {progress}
@@ -577,6 +611,57 @@ function ChatPanel({ sessionToken, connections, footer }: Props) {
           </div>
         </div>
       </section>
+
+      <AlertDialog
+        open={Boolean(pendingDeleteThread)}
+        onOpenChange={(open) => {
+          if (!open && !deletingThreadId) {
+            setPendingDeleteThread(null);
+            setThreadActionError(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete chat?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDeleteThread ? (
+                <>
+                  <span className="font-medium text-foreground">
+                    &ldquo;{pendingDeleteThread.title}&rdquo;
+                  </span>{" "}
+                  and all of its messages will be permanently deleted. This
+                  action cannot be undone.
+                </>
+              ) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {threadActionError ? (
+            <p role="alert" className="mt-3 text-xs text-destructive">
+              {threadActionError}
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(deletingThreadId)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={Boolean(deletingThreadId)}
+              onClick={confirmRemoveThread}
+            >
+              {deletingThreadId ? (
+                <>
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                "Delete"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
